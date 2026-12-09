@@ -35,6 +35,7 @@ pnpm-debug.log*
 # Coverage & test artifacts
 coverage/
 .vitest/
+.vercel/
 
 # OS & Editor
 .DS_Store

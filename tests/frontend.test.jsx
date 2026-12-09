@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from '../client/src/context/AuthContext.jsx';
+import { setAuthToken } from '../client/src/services/apiClient.js';
 import App from '../client/src/App.jsx';
 import LoadingState from '../client/src/components/common/LoadingState.jsx';
 import ErrorState from '../client/src/components/common/ErrorState.jsx';
@@ -102,6 +103,7 @@ describe('Frontend Command Center Rendering Across All Routes', () => {
   });
 
   afterEach(() => {
+    setAuthToken(null);
     cleanup();
     vi.restoreAllMocks();
   });
@@ -162,6 +164,71 @@ describe('Frontend Command Center Rendering Across All Routes', () => {
       expect(
         screen.getByText('Human-in-the-Loop Dispatch & Delivery Tracking')
       ).toBeInTheDocument();
+    });
+  });
+
+  it('shows Sign-In panel in production Firestore mode and attaches Bearer token after login', async () => {
+    globalThis.fetch = vi.fn().mockImplementation(async (url, opts = {}) => {
+      const target = String(url);
+      if (target.includes('/api/health')) {
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            status: 'ok',
+            storageMode: 'firestore',
+          }),
+        };
+      }
+      if (target.includes('/api/auth/login')) {
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: {
+              token: 'signed-admin-jwt',
+              user: { id: 'adm-1', email: 'admin@reliefswarm.test', role: 'ADMIN' },
+            },
+          }),
+        };
+      }
+      if (target.includes('/api/overview')) {
+        const hasBearer = opts?.headers?.Authorization === 'Bearer signed-admin-jwt';
+        return {
+          ok: hasBearer,
+          status: hasBearer ? 200 : 401,
+          json: async () =>
+            hasBearer
+              ? createMockFetchResponse('/api/overview')
+              : { success: false, error: { message: 'Authentication required.' } },
+        };
+      }
+      return { ok: true, json: async () => createMockFetchResponse(target) };
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <AuthProvider>
+          <App />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Command Center Sign In')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText('Email Address'), {
+      target: { value: 'admin@reliefswarm.test' },
+    });
+    fireEvent.change(screen.getByLabelText('Password'), {
+      target: { value: 'StrongPassword!123' },
+    });
+    fireEvent.submit(screen.getByLabelText('Email Address').closest('form'));
+
+    await waitFor(() => {
+      expect(screen.getByText('ReliefSwarm AI Operations Dashboard')).toBeInTheDocument();
+      expect(screen.getByText('ADMIN')).toBeInTheDocument();
     });
   });
 

@@ -110,8 +110,20 @@ export default function Header({ title, onOpenMenu, apiStatus, storageMode }) {
             </div>
 
             {user && (
-              <div className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
-                Signed in as <strong>{user.email}</strong> (Role: <strong>{user.role}</strong>)
+              <div className="mt-3 flex items-center justify-between rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
+                <span>
+                  Signed in as <strong>{user.email}</strong> (Role: <strong>{user.role}</strong>)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    auth.logout();
+                    setShowAuthModal(false);
+                  }}
+                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  Sign Out
+                </button>
               </div>
             )}
 

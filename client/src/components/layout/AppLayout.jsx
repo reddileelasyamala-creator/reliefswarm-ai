@@ -5,6 +5,7 @@ import Header from './Header.jsx';
 import { NAVIGATION_ITEMS } from '../../config/navigation.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import LoadingState from '../common/LoadingState.jsx';
+import SignInPanel from '../auth/SignInPanel.jsx';
 
 export default function AppLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -17,6 +18,7 @@ export default function AppLayout() {
   const apiStatus = auth?.apiStatus || 'checking';
   const storageMode = auth?.storageMode || 'simulation';
   const authReady = auth ? auth.authReady : true;
+  const requiresLogin = Boolean(auth && authReady && !auth.user);
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">
@@ -34,6 +36,8 @@ export default function AppLayout() {
           <div className="mx-auto max-w-7xl">
             {!authReady ? (
               <LoadingState label="Initializing authenticated session..." />
+            ) : requiresLogin ? (
+              <SignInPanel />
             ) : (
               <Outlet context={{ storageMode, user: auth?.user }} />
             )}

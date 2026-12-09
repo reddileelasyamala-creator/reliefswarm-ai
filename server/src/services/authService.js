@@ -2,8 +2,25 @@ import crypto from 'crypto';
 import admin from 'firebase-admin';
 import { env } from '../config/env.js';
 import { COLLECTIONS, isFirestoreActive } from './firestoreService.js';
-import { createRecord, generateId, getRecordById, listRecords, updateRecord } from './dataStore.js';
+import { createRecord, generateId, getRecordById, isPersistentDbRequired, listRecords, updateRecord } from './dataStore.js';
 import { AppError } from '../middleware/errorHandler.js';
+
+export function getEffectiveAuthSecret() {
+  const configured =
+    process.env.AUTH_SECRET || (env.authSecretConfigured ? env.authSecret : '');
+  const prodOrVercel =
+    process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
+
+  if (prodOrVercel && String(configured).trim().length < 16) {
+    throw new AppError(
+      'AUTH_SECRET (minimum 16 characters) must be configured in production.',
+      503,
+      'AUTH_NOT_CONFIGURED'
+    );
+  }
+
+  return configured || env.authSecret;
+}
 
 export const ROLES = Object.freeze({
   ADMIN: 'ADMIN',
@@ -60,7 +77,7 @@ export function signAuthToken(userPayload) {
   );
   const signingInput = `${header}.${payload}`;
   const signature = base64UrlEncode(
-    crypto.createHmac('sha256', env.authSecret).update(signingInput).digest()
+    crypto.createHmac('sha256', getEffectiveAuthSecret()).update(signingInput).digest()
   );
   return `${signingInput}.${signature}`;
 }
@@ -73,7 +90,7 @@ export function verifySignedToken(token) {
   const [header, payload, signature] = parts;
   const signingInput = `${header}.${payload}`;
   const expectedSig = base64UrlEncode(
-    crypto.createHmac('sha256', env.authSecret).update(signingInput).digest()
+    crypto.createHmac('sha256', getEffectiveAuthSecret()).update(signingInput).digest()
   );
 
   const sigBuf = Buffer.from(signature);
@@ -269,9 +286,9 @@ export async function bootstrapInitialAdmin({ email, password, displayName, boot
 }
 
 export function issueDemoSessionToken(requestedRole = ROLES.VIEWER) {
-  if (isFirestoreActive()) {
+  if (isFirestoreActive() || isPersistentDbRequired()) {
     throw new AppError(
-      'Demo sessions are disabled when connected to live Cloud Firestore.',
+      'Demo sessions are disabled in production or when live Cloud Firestore is active.',
       403,
       'DEMO_DISABLED'
     );

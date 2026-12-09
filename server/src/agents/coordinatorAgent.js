@@ -214,42 +214,45 @@ export class CoordinatorAgent extends BaseAgent {
       const disasterAreas = affectedAreas.filter((a) => a.disasterId === targetDisaster.id);
       const disasterRequests = requests.filter((r) => r.disasterId === targetDisaster.id);
 
-      // 1. Disaster Monitoring Agent
-      const step1 = await this.disasterAgent.run({
-        disaster: targetDisaster,
-        affectedAreas: disasterAreas,
-        blockedRoads,
-      });
-      await this.logAgentStep({
-        cycleId,
-        executionId: step1.executionId,
-        disasterId: targetDisaster.id,
-        agentId: step1.agentId,
-        agentName: step1.agentName,
-        eventType: 'disaster.assessed',
-        summary: step1.explanation,
-        decisionMode: step1.decisionMode,
-        metadata: step1.output,
-      });
+      // 1 & 2. Disaster Monitoring + Needs Assessment run concurrently (independent inputs)
+      const [step1, step2] = await Promise.all([
+        this.disasterAgent.run({
+          disaster: targetDisaster,
+          affectedAreas: disasterAreas,
+          blockedRoads,
+        }),
+        this.needsAgent.run({
+          disaster: targetDisaster,
+          requests: disasterRequests,
+          affectedAreas: disasterAreas,
+          deliveries,
+        }),
+      ]);
 
-      // 2. Needs Assessment Agent (excludes requests already covered by active deliveries)
-      const step2 = await this.needsAgent.run({
-        disaster: targetDisaster,
-        requests: disasterRequests,
-        affectedAreas: disasterAreas,
-        deliveries,
-      });
-      await this.logAgentStep({
-        cycleId,
-        executionId: step2.executionId,
-        disasterId: targetDisaster.id,
-        agentId: step2.agentId,
-        agentName: step2.agentName,
-        eventType: 'needs.prioritized',
-        summary: step2.explanation,
-        decisionMode: step2.decisionMode,
-        metadata: { prioritizedCount: step2.output.prioritizedRequests.length },
-      });
+      await Promise.all([
+        this.logAgentStep({
+          cycleId,
+          executionId: step1.executionId,
+          disasterId: targetDisaster.id,
+          agentId: step1.agentId,
+          agentName: step1.agentName,
+          eventType: 'disaster.assessed',
+          summary: step1.explanation,
+          decisionMode: step1.decisionMode,
+          metadata: step1.output,
+        }),
+        this.logAgentStep({
+          cycleId,
+          executionId: step2.executionId,
+          disasterId: targetDisaster.id,
+          agentId: step2.agentId,
+          agentName: step2.agentName,
+          eventType: 'needs.prioritized',
+          summary: step2.explanation,
+          decisionMode: step2.decisionMode,
+          metadata: { prioritizedCount: step2.output.prioritizedRequests.length },
+        }),
+      ]);
 
       // 3. Supply Management Agent (deterministic stock matching)
       const step3 = await this.supplyAgent.run({
@@ -272,47 +275,50 @@ export class CoordinatorAgent extends BaseAgent {
         status: step3.output.shortages.length > 0 ? 'warning' : 'success',
       });
 
-      // 4. Route Planning Agent
-      const step4 = await this.routeAgent.run({
-        allocations: step3.output.allocations,
-        affectedAreas: disasterAreas,
-        blockedRoads,
-      });
-      await this.logAgentStep({
-        cycleId,
-        executionId: step4.executionId,
-        disasterId: targetDisaster.id,
-        agentId: step4.agentId,
-        agentName: step4.agentName,
-        eventType: 'route.computed',
-        summary: step4.explanation,
-        decisionMode: step4.decisionMode,
-        metadata: { routeCount: step4.output.plannedRoutes.length },
-      });
+      // 4 & 5. Route Planning + Vehicle Allocation run concurrently from Supply allocations
+      const [step4, step5] = await Promise.all([
+        this.routeAgent.run({
+          allocations: step3.output.allocations,
+          affectedAreas: disasterAreas,
+          blockedRoads,
+        }),
+        this.vehicleAgent.run({
+          allocations: step3.output.allocations,
+          vehicles,
+          deliveries,
+          affectedAreas: disasterAreas,
+          disaster: targetDisaster,
+        }),
+      ]);
 
-      // 5. Vehicle Allocation Agent (never proposes undersized or double-assigned vehicles)
-      const step5 = await this.vehicleAgent.run({
-        allocations: step3.output.allocations,
-        vehicles,
-        deliveries,
-        affectedAreas: disasterAreas,
-        disaster: targetDisaster,
-      });
-      await this.logAgentStep({
-        cycleId,
-        executionId: step5.executionId,
-        disasterId: targetDisaster.id,
-        agentId: step5.agentId,
-        agentName: step5.agentName,
-        eventType: 'vehicle.proposed',
-        summary: step5.explanation,
-        decisionMode: step5.decisionMode,
-        metadata: {
-          proposals: step5.output.proposals.length,
-          unassigned: step5.output.unassigned.length,
-        },
-        status: step5.output.unassigned.length > 0 ? 'warning' : 'success',
-      });
+      await Promise.all([
+        this.logAgentStep({
+          cycleId,
+          executionId: step4.executionId,
+          disasterId: targetDisaster.id,
+          agentId: step4.agentId,
+          agentName: step4.agentName,
+          eventType: 'route.computed',
+          summary: step4.explanation,
+          decisionMode: step4.decisionMode,
+          metadata: { routeCount: step4.output.plannedRoutes.length },
+        }),
+        this.logAgentStep({
+          cycleId,
+          executionId: step5.executionId,
+          disasterId: targetDisaster.id,
+          agentId: step5.agentId,
+          agentName: step5.agentName,
+          eventType: 'vehicle.proposed',
+          summary: step5.explanation,
+          decisionMode: step5.decisionMode,
+          metadata: {
+            proposals: step5.output.proposals.length,
+            unassigned: step5.output.unassigned.length,
+          },
+          status: step5.output.unassigned.length > 0 ? 'warning' : 'success',
+        }),
+      ]);
 
       // Atomic commit phase: re-verify duplicate active deliveries, reserve stock atomically,
       // persist pending-approval deliveries, and transition swarm cycle to COMPLETED.

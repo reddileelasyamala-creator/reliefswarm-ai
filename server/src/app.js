@@ -55,7 +55,7 @@ export function createApp() {
   app.use('/api', notFoundHandler);
 
   // Serve built React frontend as a single deployable app (Cloud Run)
-  if (env.isProduction && fs.existsSync(env.clientDistDir)) {
+  if (env.isProduction && !process.env.VERCEL && fs.existsSync(env.clientDistDir)) {
     app.use(express.static(env.clientDistDir));
 
     app.get('/{*splat}', (_req, res) => {

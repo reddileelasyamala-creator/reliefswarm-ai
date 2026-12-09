@@ -126,8 +126,8 @@ export async function generateStructuredAnalysis({
   prompt,
   validate,
   fallback,
-  timeoutMs = 5000,
-  maxRetries = 1,
+  timeoutMs = process.env.VERCEL === '1' ? 1800 : 3500,
+  maxRetries = process.env.VERCEL === '1' ? 0 : 1,
   _clientOverride = null,
 }) {
   if (typeof fallback !== 'function') {

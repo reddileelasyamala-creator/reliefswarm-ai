@@ -1,15 +1,36 @@
 import { getFirestoreDb } from '../config/firebase.js';
 import { COLLECTIONS, getCollectionRef, isFirestoreActive } from './firestoreService.js';
 import { createBaselineSimulationState } from './simulationSeed.js';
+import { AppError } from '../middleware/errorHandler.js';
 
 let memoryStore = createBaselineSimulationState();
 let simulationMutex = Promise.resolve();
 
+export function isPersistentDbRequired() {
+  return (
+    process.env.NODE_ENV === 'production' ||
+    process.env.VERCEL === '1' ||
+    process.env.REQUIRE_PERSISTENT_DB === 'true'
+  );
+}
+
+export function assertPersistenceAvailable() {
+  if (isPersistentDbRequired() && !isFirestoreActive()) {
+    throw new AppError(
+      'Cloud Firestore persistence is required in production, but Firebase Admin SDK is not configured.',
+      503,
+      'FIRESTORE_NOT_CONFIGURED'
+    );
+  }
+}
+
 export function getStorageMode() {
-  return isFirestoreActive() ? 'firestore' : 'simulation';
+  if (isFirestoreActive()) return 'firestore';
+  return isPersistentDbRequired() ? 'unconfigured' : 'simulation';
 }
 
 export function resetMemoryStore() {
+  assertPersistenceAvailable();
   memoryStore = createBaselineSimulationState();
   return memoryStore;
 }
@@ -27,6 +48,7 @@ export function generateId(prefix = 'rec') {
 }
 
 export async function listRecords(collectionName) {
+  assertPersistenceAvailable();
   const key = getCollectionKey(collectionName);
   const colRef = getCollectionRef(key);
 
@@ -39,6 +61,7 @@ export async function listRecords(collectionName) {
 }
 
 export async function getRecordById(collectionName, id) {
+  assertPersistenceAvailable();
   const key = getCollectionKey(collectionName);
   const colRef = getCollectionRef(key);
 
@@ -52,6 +75,7 @@ export async function getRecordById(collectionName, id) {
 }
 
 export async function createRecord(collectionName, record) {
+  assertPersistenceAvailable();
   const key = getCollectionKey(collectionName);
   const id =
     record.id ||
@@ -77,6 +101,7 @@ export async function createRecord(collectionName, record) {
 }
 
 export async function updateRecord(collectionName, id, updates) {
+  assertPersistenceAvailable();
   const key = getCollectionKey(collectionName);
   const colRef = getCollectionRef(key);
 
@@ -108,6 +133,7 @@ export async function updateRecord(collectionName, id, updates) {
  *   to a pre-transaction snapshot if any error is thrown.
  */
 export async function runTransaction(work) {
+  assertPersistenceAvailable();
   const db = getFirestoreDb();
 
   if (db) {

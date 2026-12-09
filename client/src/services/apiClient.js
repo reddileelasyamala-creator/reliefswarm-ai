@@ -1,4 +1,10 @@
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
+const rawConfiguredUrl = (import.meta.env.VITE_API_BASE_URL || '').trim();
+const isLocalhostUrl = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(rawConfiguredUrl);
+const API_BASE_URL = (
+  !rawConfiguredUrl || (import.meta.env.PROD && isLocalhostUrl)
+    ? '/api'
+    : rawConfiguredUrl
+).replace(/\/$/, '');
 const TOKEN_STORAGE_KEY = 'reliefswarm_auth_token';
 
 let memoryAuthToken = null;

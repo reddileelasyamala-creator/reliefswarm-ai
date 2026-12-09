@@ -17,6 +17,15 @@ let firebaseStatus = {
  * 3. Google Cloud Application Default Credentials (Cloud Run)
  */
 export function initFirebase() {
+  if (process.env.NODE_ENV === 'test' && process.env.ALLOW_LIVE_FIRESTORE_IN_TEST !== 'true') {
+    firebaseStatus = {
+      configured: false,
+      mode: 'test-isolated',
+      error: null,
+    };
+    return { db: null, status: firebaseStatus };
+  }
+
   if (admin.apps.length > 0) {
     firestoreInstance = admin.firestore();
     return { db: firestoreInstance, status: firebaseStatus };

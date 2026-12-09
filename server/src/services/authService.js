@@ -6,8 +6,7 @@ import { createRecord, generateId, getRecordById, isPersistentDbRequired, listRe
 import { AppError } from '../middleware/errorHandler.js';
 
 export function getEffectiveAuthSecret() {
-  const configured =
-    process.env.AUTH_SECRET || (env.authSecretConfigured ? env.authSecret : '');
+  const configured = process.env.AUTH_SECRET || '';
   const prodOrVercel =
     process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
 
